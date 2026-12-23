@@ -43,6 +43,72 @@ ALARM_FAIL_THRESHOLD = 3
 STALL_TIMEOUT_SECONDS = 90
 
 
+# How long to leave Broadcastify alone after it blocks the account.
+BLOCK_RETRY_SECONDS = 3600
+
+
+class StreamBlocked(ConnectionError):
+    """Broadcastify refused the account itself ("403 Blocked - TOS violation")."""
+
+
+class _BlockGate:
+    """Limits all feeds together to one attempt an hour while the account is blocked.
+
+    A block applies to the account, so when one feed is refused the rest would be too.
+    Until a first answer shows the account is accepted, feeds take turns: at startup
+    that means a block costs one request instead of one per feed.
+    """
+
+    def __init__(self) -> None:
+        self._turn = threading.Lock()
+        self._accepted = threading.Event()
+        self._retry_at: float | None = None
+
+    def _refused(self, url: str, exc: Exception) -> None:
+        first = self._retry_at is None
+        self._accepted.clear()
+        self._retry_at = time.monotonic() + BLOCK_RETRY_SECONDS
+        log.warning("Broadcastify is blocking this account (%s) — trying again in %d minutes",
+                    exc, BLOCK_RETRY_SECONDS // 60)
+        if first:
+            _send_stream_alarm(url, exc)
+
+    def _answered(self) -> None:
+        self._retry_at = None
+        self._accepted.set()
+
+    def open(self, url: str):
+        """Open the stream, waiting first if the account is blocked."""
+        if self._accepted.is_set():
+            return self._attempt(url)
+        if self._retry_at is not None:
+            dashboard.update_stream_status(url, "offline")
+        with self._turn:
+            if not self._accepted.is_set() and self._retry_at is not None:
+                time.sleep(max(0.0, self._retry_at - time.monotonic()))
+            return self._attempt(url)
+
+    def _attempt(self, url: str):
+        try:
+            resp = _open_stream(url)
+        except requests.HTTPError as exc:
+            if exc.response is not None and exc.response.status_code == 403 and "TOS" in str(exc):
+                self._refused(url, exc)
+                raise StreamBlocked(str(exc)) from exc
+            self._answered()  # e.g. 404: this feed is down, but the account is fine
+            raise
+        except Exception as exc:
+            if self._retry_at is not None:  # still blocked as far as we know
+                self._refused(url, exc)
+                raise StreamBlocked(str(exc)) from exc
+            raise
+        self._answered()
+        return resp
+
+
+_GATE = _BlockGate()
+
+
 def _send_stream_alarm(url: str, exc: Exception) -> None:
     """Fire a stream-down alarm: macOS notification + Zapier webhook."""
     feed_id = url.rstrip("/").split("/")[-1]
@@ -84,7 +150,7 @@ def stream_chunks(url: str = BROADCASTIFY_FEED_URL) -> Iterator[bytes]:
     while True:
         try:
             log.info("Connecting to stream: %s", url)
-            with _open_stream(url) as resp:
+            with _GATE.open(url) as resp:
                 if alarm_sent:
                     log.warning("Stream %s reconnected — clearing alarm", url)
                     alarm_sent = False
@@ -122,6 +188,8 @@ def stream_chunks(url: str = BROADCASTIFY_FEED_URL) -> Iterator[bytes]:
                         chunk = buf.getvalue()
                         buf = io.BytesIO()
                         yield chunk
+        except StreamBlocked:
+            continue  # already logged, and the gate does the waiting
         except Exception as exc:  # pylint: disable=broad-exception-caught
             fail_count += 1
             if fail_count <= 3:

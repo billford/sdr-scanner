@@ -4,7 +4,14 @@ import numpy as np
 import pytest
 from unittest.mock import patch, MagicMock
 
+import capture
+import requests
 from capture import is_silent, rms_level, stream_chunks
+
+
+@pytest.fixture(autouse=True)
+def fresh_gate(monkeypatch):
+    monkeypatch.setattr(capture, "_GATE", capture._BlockGate())
 
 
 def _make_pcm(frequency=440, sample_rate=8000, duration=0.1, amplitude=10000) -> bytes:
@@ -150,3 +157,64 @@ def test_stream_chunks_stall_reconnects():
                     chunk = next(gen)
                     assert call_count["n"] == 2  # stalled on first, reconnected on second
                     assert len(chunk) > 0
+
+
+# ── account block ─────────────────────────────────────────────────────────────
+
+def _http_error(status, reason):
+    resp = requests.Response()
+    resp.status_code, resp.reason, resp.url = status, reason, "https://feed"
+    return requests.HTTPError(f"{status} Client Error: {reason}", response=resp)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """A clock that only moves when something sleeps, so an hour passes instantly."""
+    now = {"t": 1000.0}
+    monkeypatch.setattr(capture.time, "monotonic", lambda: now["t"])
+    monkeypatch.setattr(capture.time, "sleep", lambda s: now.__setitem__("t", now["t"] + s))
+    monkeypatch.setattr(capture.dashboard, "update_stream_status", lambda *_: None)
+    return now
+
+
+def test_blocked_account_is_tried_once_an_hour(clock, monkeypatch):
+    attempts, alarms = [], []
+    chunks = [bytes(4096)] * 60
+    answers = [_http_error(403, "Blocked - TOS violation"), requests.ConnectionError("timed out"),
+               _http_error(403, "Blocked - TOS violation"), _make_mock_resp(chunks)]
+
+    def fake_open(_url):
+        attempts.append(clock["t"])
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(capture, "_open_stream", fake_open)
+    monkeypatch.setattr(capture, "_send_stream_alarm", lambda *a: alarms.append(a))
+    assert next(stream_chunks("http://fake-url"))
+    assert attempts == [1000.0, 4600.0, 8200.0, 11800.0]
+    assert len(alarms) == 1
+
+
+def test_one_refusal_holds_back_the_other_feeds(clock, monkeypatch):
+    attempts = []
+
+    def refuse(url):
+        attempts.append((url, clock["t"]))
+        raise _http_error(403, "Blocked - TOS violation")
+
+    monkeypatch.setattr(capture, "_open_stream", refuse)
+    monkeypatch.setattr(capture, "_send_stream_alarm", lambda *a: None)
+    for url in ("a", "b", "c"):
+        with pytest.raises(capture.StreamBlocked):
+            capture._GATE.open(url)
+    assert attempts == [("a", 1000.0), ("b", 4600.0), ("c", 8200.0)]
+
+
+def test_a_feed_that_is_only_down_does_not_hold_back_the_others(clock, monkeypatch):
+    monkeypatch.setattr(capture, "_open_stream", MagicMock(side_effect=_http_error(404, "Not Available")))
+    for url in ("a", "b"):
+        with pytest.raises(requests.HTTPError):
+            capture._GATE.open(url)
+    assert clock["t"] == 1000.0
