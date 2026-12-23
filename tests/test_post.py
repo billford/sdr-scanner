@@ -144,7 +144,8 @@ def test_post_facebook_success(incident, monkeypatch):
     assert result == "123456789_987"
     mock_post.assert_called_once()
     data = mock_post.call_args.kwargs["data"]
-    assert data["message"] == incident["summary"]
+    assert data["message"] == incident["summary"].replace("123 Main Street", "Main Street")
+    assert "123" not in data["message"]
     assert data["access_token"] == "EAAtest"
 
 

@@ -60,6 +60,23 @@ def test_sentences_without_a_street_suffix(sentence, public):
     assert privacy.public_summary(sentence) == public
 
 
+@pytest.mark.parametrize("sentence, public", [
+    ("A blue sedan (plate ABC-1234) was stolen.", "A blue sedan (plate withheld) was stolen."),
+    ("The vehicle's license plate is ABC-1234.", "The vehicle's license plate is withheld."),
+    ("It has Ohio plate ABC 1234 and a dent.", "It has Ohio plate withheld and a dent."),
+    ("Its plate, Adam Boy Charles 1234, came back stolen.", "Its plate withheld, came back stolen."),
+    ("The plate was reported as 123-ABC; units advised.", "The plate was reported as withheld; units advised."),
+    ("It has a Tennessee license plate (ABC-123).", "It has a Tennessee license plate withheld."),
+    ("A plate ending in 123 was reported.", "A plate ending in withheld was reported."),
+    ("A car, ABC-1234, was seen.", "A car, (plate withheld), was seen."),
+    ("Officers ran plates on a 2008 Ford.", "Officers ran plates on a 2008 Ford."),
+    ("A car with a Kentucky license plate was reported at 80 mph.",
+     "A car with a Kentucky license plate was reported at 80 mph."),
+])
+def test_license_plates_are_withheld(sentence, public):
+    assert privacy.public_summary(sentence) == public
+
+
 def test_map_pin_moves_off_the_house():
     assert privacy.public_point(41.50217, -81.69933) == (41.5, -81.7)
 

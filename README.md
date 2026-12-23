@@ -35,10 +35,11 @@ flowchart TD
     style H fill:#e67e22,color:#fff
 ```
 
-## What the public dashboard leaves out
+## What gets left out before publishing
 
-`privacy.py` removes house and apartment numbers from everything the dashboard shows, and moves map pins to a
-rough grid (up to about 280 m off). The database keeps the original text. Facebook posts don't go through it.
+`privacy.py` removes house numbers, apartment numbers and license plates from the dashboard and Facebook posts, and
+moves map pins to a rough grid (up to about 280 m off). The database and the local `queue` and `text` backends keep
+the original text.
 
 ## Quick start
 

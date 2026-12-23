@@ -1,7 +1,7 @@
 """
-Take house numbers out of incident text before it goes on the public dashboard.
+Take house numbers and license plates out of incident text before it is published.
 
-The database keeps the original wording. Only what is published goes through here:
+The database keeps the original wording. The dashboard and Facebook posts go through here:
 "1234 Sample Road" becomes "Sample Road", while numbers that are part of a street or
 highway name ("West 47th Street", "I-480 East") stay.
 """
@@ -51,6 +51,15 @@ _SENTENCE_UNIT = re.compile(
     r"(?:[Aa]partment|[Aa]pt|[Rr]oom|[Ss]uite)\.?\s*(?:number\s+|#\s*)?\d+[A-Za-z]?\b"
 )
 
+# "plate ABC-1234", "license plate, King Walter Zebra 1234", "plate was reported as 123-ABC"
+_PLATE_TEXT = r"(?=[^.;,)]{0,45}\d)(?:(?:[A-Z]\w*|\d[A-Z0-9]*)(?:-ray)?(?:[\s-]+|(?=[.,;)\"]|$)))+"
+_PLATE = re.compile(
+    r"\b((?:[Pp]late|[Tt]ag)s?"
+    r"(?:\s+(?:number|is|was|reported|updated|given|matching|ending|in|as|of|reading))*)[:,]?\s+"
+    rf"(?:\({_PLATE_TEXT}\)|\"{_PLATE_TEXT}\"|{_PLATE_TEXT})"
+)
+_BARE_PLATE = re.compile(r"\b[A-Z]{3}-\d{4}\b")
+
 # How far a map pin may land from the real spot, in degrees: up to about 280 m
 # north or south and 210 m east or west.
 _MAP_GRID = 0.005
@@ -89,9 +98,15 @@ def _public_sentence(text: str) -> str:
     return _tidy(_SENTENCE_UNIT.sub("", text))
 
 
+def _hide_plates(text: str) -> str:
+    def _replace(match: re.Match) -> str:
+        return f"{match.group(1)} withheld" + (" " if match.group(0)[-1].isspace() else "")
+    return _BARE_PLATE.sub("(plate withheld)", _PLATE.sub(_replace, text))
+
+
 def public_summary(summary: str | None) -> str:
-    """Return a '[time] type — location — description' post without house numbers."""
-    parts = (summary or "").split(" — ")
+    """Return a '[time] type — location — description' post without house numbers or plates."""
+    parts = _hide_plates(summary or "").split(" — ")
     if len(parts) < 3:
         return " — ".join(_public_sentence(part) for part in parts)
     head, location, *rest = parts
