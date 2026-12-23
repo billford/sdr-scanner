@@ -35,6 +35,11 @@ flowchart TD
     style H fill:#e67e22,color:#fff
 ```
 
+## What the public dashboard leaves out
+
+`privacy.py` removes house and apartment numbers from everything the dashboard shows, and moves map pins to a
+rough grid (up to about 280 m off). The database keeps the original text. Facebook posts don't go through it.
+
 ## Quick start
 
 ```bash

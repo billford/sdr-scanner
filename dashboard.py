@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import db
+import privacy
 from config import (
     BROADCASTIFY_FEED_URLS, COMMUNITY_NAME,
     MAP_CENTER_LAT, MAP_CENTER_LON, MAP_DEFAULT_ZOOM, MAP_MAX_BOUNDS,
@@ -218,7 +219,8 @@ def generate() -> None:
 
     today = db.recent_incidents(minutes=1440)
     week = db.recent_incidents(minutes=10080)
-    recent = week[:50]
+    # Everything below that shows an incident uses these cleaned copies.
+    recent = [privacy.public_incident(r) for r in week[:50]]
 
     by_type: dict[str, int] = {}
     for r in week:
@@ -352,7 +354,8 @@ def generate() -> None:
     map_coverage = (
         f"Showing location for {len(mapped):,} of {len(recent):,} incidents this week "
         f"&mdash; not every dispatch includes a mappable location, so this map is a partial "
-        f"picture, not a complete one. Locations are approximate, geocoded from dispatch "
+        f"picture, not a complete one. House numbers are left out and pins are moved to a "
+        f"rough grid, so a pin marks an area and never an address. Geocoded from dispatch "
         f"audio via <a href=\"https://nominatim.org\" target=\"_blank\" rel=\"noopener\">"
         f"OpenStreetMap Nominatim</a>."
     )
