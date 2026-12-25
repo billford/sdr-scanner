@@ -58,19 +58,16 @@ def test_stream(skip=False):
     if skip:
         print(f"{SKIP}  Stream capture (--skip-stream)")
         return None
-    import requests
+    import capture
     from config import BROADCASTIFY_FEED_URL
     info("Connecting to Broadcastify for 5 seconds…")
     collected = bytearray()
     try:
-        resp = requests.get(BROADCASTIFY_FEED_URL, stream=True,
-                            headers={"User-Agent": "Mozilla/5.0", "Icy-MetaData": "0"},
-                            timeout=10)
-        resp.raise_for_status()
-        deadline = time.time() + 5
-        for chunk in resp.iter_content(chunk_size=4096):
-            if chunk: collected.extend(chunk)
-            if time.time() > deadline: break
+        with capture._open_stream(BROADCASTIFY_FEED_URL) as resp:
+            deadline = time.time() + 5
+            for chunk in resp.iter_content(chunk_size=4096):
+                if chunk: collected.extend(chunk)
+                if time.time() > deadline: break
     except Exception as e:
         fail("Stream capture", str(e))
     if len(collected) < 1000:

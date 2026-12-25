@@ -28,34 +28,32 @@ MAP_DEFAULT_ZOOM = int(os.getenv("MAP_DEFAULT_ZOOM", "11"))
 # Looser than GEOCODE_VIEWBOX on purpose, just to keep neighboring-state context off-screen.
 MAP_MAX_BOUNDS = os.getenv("MAP_MAX_BOUNDS", "40.95,-82.60,42.05,-80.90")
 
+# How many feeds the Broadcastify plan covers ($25/month = 5). Going over risks another block.
+BROADCASTIFY_MAX_FEEDS = int(os.getenv("BROADCASTIFY_MAX_FEEDS", "5"))
+
+
 def _parse_feed_urls() -> list[str]:
+    # Only the feed number matters; capture.py looks up the real stream address.
     raw = os.getenv("BROADCASTIFY_FEED_URLS") or os.getenv("BROADCASTIFY_FEED_URL", "")
-    if raw:
-        return [u.strip() for u in raw.split(",") if u.strip()]
-    return [
+    feeds = [u.strip() for u in raw.split(",") if u.strip()] or [
         "https://audio.broadcastify.com/23058.mp3",  # Cleveland Fire and EMS
-        "https://audio.broadcastify.com/11446.mp3",  # Cleveland Police
+        "https://audio.broadcastify.com/11446.mp3",  # Cleveland Police and Metro Housing
         "https://audio.broadcastify.com/25008.mp3",  # Cleveland Police - West
-        "https://audio.broadcastify.com/42707.mp3",  # East Cleveland Police and Fire
-        "https://audio.broadcastify.com/38526.mp3",  # Parma / Parma Heights Police and Fire
-        "https://audio.broadcastify.com/35157.mp3",  # Lakewood Police and Fire
         "https://audio.broadcastify.com/31282.mp3",  # South Euclid/Cleveland Hts/Richmond Hts/University Hts PD
-        "https://audio.broadcastify.com/29943.mp3",  # Shaker Hts/University Hts/Cleveland Hts Fire
-        "https://audio.broadcastify.com/24080.mp3",  # Shaker Heights Police
-        "https://audio.broadcastify.com/21419.mp3",  # Garfield Heights and Maple Heights PD
-        "https://audio.broadcastify.com/15234.mp3",  # WestCom Fire and West Suburbs Police
-        "https://audio.broadcastify.com/38131.mp3",  # Southwest Emergency Dispatch (SWEDC)
-        "https://audio.broadcastify.com/38127.mp3",  # Brook Park Police
+        "https://audio.broadcastify.com/42707.mp3",  # East Cleveland Police and Fire
     ]
+    if len(feeds) > BROADCASTIFY_MAX_FEEDS:
+        raise ValueError(f"{len(feeds)} feeds are set but the Broadcastify plan covers {BROADCASTIFY_MAX_FEEDS}")
+    return feeds
 
 BROADCASTIFY_FEED_URLS: list[str] = _parse_feed_urls()
 BROADCASTIFY_FEED_URL = BROADCASTIFY_FEED_URLS[0]  # legacy single-feed compat
 
-# Premium account credentials — required for audio.broadcastify.com feeds.
-# The old unauthenticated broadcastify.cdnstream1.com mounts stopped serving
-# audio; Premium feeds now require HTTP Basic Auth with your account login.
-BROADCASTIFY_USERNAME = os.getenv("BROADCASTIFY_USERNAME", "")
-BROADCASTIFY_PASSWORD = os.getenv("BROADCASTIFY_PASSWORD", "")
+# Licensed Feed Catalog key from https://bcfy.io/dev/keys/. An ordinary or Premium
+# login does not cover automated listening and gets the account blocked.
+BROADCASTIFY_KEY_ID = os.getenv("BROADCASTIFY_KEY_ID", "")
+BROADCASTIFY_KEY_SECRET = os.getenv("BROADCASTIFY_KEY_SECRET", "")
+BROADCASTIFY_KEY_ISSUER = os.getenv("BROADCASTIFY_KEY_ISSUER", "")
 CHUNK_DURATION_SECONDS = 60
 SILENCE_THRESHOLD_RMS = 500
 WHISPER_MODEL = "base.en"

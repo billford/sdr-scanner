@@ -2,8 +2,12 @@
 Captures a rolling stream from Broadcastify and yields fixed-duration audio chunks
 as raw bytes (MP3 frames). Handles reconnects transparently.
 """
+import base64
+import hmac
 import io
+import json
 import queue
+import re
 import threading
 import time
 import logging
@@ -19,8 +23,9 @@ import dashboard
 
 from config import (
     BROADCASTIFY_FEED_URL,
-    BROADCASTIFY_USERNAME,
-    BROADCASTIFY_PASSWORD,
+    BROADCASTIFY_KEY_ID,
+    BROADCASTIFY_KEY_ISSUER,
+    BROADCASTIFY_KEY_SECRET,
     CHUNK_DURATION_SECONDS,
     SILENCE_THRESHOLD_RMS,
     STREAM_READ_TIMEOUT,
@@ -43,12 +48,14 @@ ALARM_FAIL_THRESHOLD = 3
 STALL_TIMEOUT_SECONDS = 90
 
 
-# How long to leave Broadcastify alone after it blocks the account.
+FEED_API = "https://api.bcfy.io/feeds/v1/feed/"
+
+# How long to leave Broadcastify alone after it blocks the account or rejects the key.
 BLOCK_RETRY_SECONDS = 3600
 
 
 class StreamBlocked(ConnectionError):
-    """Broadcastify refused the account itself ("403 Blocked - TOS violation")."""
+    """Broadcastify refused the account itself: "403 Blocked - TOS violation", or 401 for a bad key."""
 
 
 class _BlockGate:
@@ -68,7 +75,7 @@ class _BlockGate:
         first = self._retry_at is None
         self._accepted.clear()
         self._retry_at = time.monotonic() + BLOCK_RETRY_SECONDS
-        log.warning("Broadcastify is blocking this account (%s) — trying again in %d minutes",
+        log.warning("Broadcastify is refusing this account (%s) — trying again in %d minutes",
                     exc, BLOCK_RETRY_SECONDS // 60)
         if first:
             _send_stream_alarm(url, exc)
@@ -92,7 +99,8 @@ class _BlockGate:
         try:
             resp = _open_stream(url)
         except requests.HTTPError as exc:
-            if exc.response is not None and exc.response.status_code == 403 and "TOS" in str(exc):
+            status = exc.response.status_code if exc.response is not None else None
+            if status == 401 or (status == 403 and "TOS" in str(exc)):
                 self._refused(url, exc)
                 raise StreamBlocked(str(exc)) from exc
             self._answered()  # e.g. 404: this feed is down, but the account is fine
@@ -126,17 +134,45 @@ def _send_stream_alarm(url: str, exc: Exception) -> None:
     log.error("Stream alarm sent for %s", url)
 
 
-def _open_stream(url: str):
-    headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; scanner-monitor/1.0)",
-        "Icy-MetaData": "0",
-    }
-    auth = (BROADCASTIFY_USERNAME, BROADCASTIFY_PASSWORD) if BROADCASTIFY_USERNAME else None
-    resp = requests.get(
-        url, stream=True, headers=headers, auth=auth, timeout=STREAM_READ_TIMEOUT
-    )
-    resp.raise_for_status()
+def _api_token() -> str:
+    """A one-minute pass (HS256 JWT) signed with the licensed key."""
+    def encode(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    now = int(time.time())
+    header = {"alg": "HS256", "typ": "JWT", "kid": BROADCASTIFY_KEY_ID}
+    payload = {"iss": BROADCASTIFY_KEY_ISSUER, "iat": now, "exp": now + 60}
+    signed = f"{encode(json.dumps(header).encode())}.{encode(json.dumps(payload).encode())}"
+    signature = hmac.new(BROADCASTIFY_KEY_SECRET.encode(), signed.encode(), "sha256").digest()
+    return f"{signed}.{encode(signature)}"
+
+
+def _get(what: str, url: str, headers: dict, **kwargs) -> requests.Response:
+    """GET whose errors never contain the address, because stream addresses must stay private."""
+    headers = {"User-Agent": "scanner-monitor/1.0", **headers}
+    try:
+        resp = requests.get(url, headers=headers, timeout=STREAM_READ_TIMEOUT, **kwargs)
+    except requests.RequestException as exc:
+        raise requests.ConnectionError(f"{what} failed: {type(exc).__name__}") from None
+    if not resp.ok:
+        resp.close()
+        raise requests.HTTPError(f"{what} refused: {resp.status_code} {resp.reason}", response=resp)
     return resp
+
+
+def _open_stream(url: str) -> requests.Response:
+    """Look up where the feed is playing right now, then connect to it.
+
+    Only the feed number is taken from url; the lookup gives the real address.
+    """
+    if not (BROADCASTIFY_KEY_ID and BROADCASTIFY_KEY_ISSUER and BROADCASTIFY_KEY_SECRET):
+        raise RuntimeError("the BROADCASTIFY_KEY_ settings are missing from .env")
+    match = re.search(r"(\d+)(?:\.mp3)?/?$", url)
+    if not match:
+        raise ValueError(f"no feed number in {url}")
+    feed = _get("feed lookup", FEED_API + match[1], {"Authorization": f"Bearer {_api_token()}"}).json()
+    address = f"https://{feed['relay_server']}/{feed['relay_mount']}"
+    return _get("stream", address, {"Icy-MetaData": "0"}, stream=True)
 
 
 def stream_chunks(url: str = BROADCASTIFY_FEED_URL) -> Iterator[bytes]:

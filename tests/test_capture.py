@@ -1,3 +1,6 @@
+import base64
+import hmac
+import json
 import os
 import struct
 import numpy as np
@@ -218,3 +221,82 @@ def test_a_feed_that_is_only_down_does_not_hold_back_the_others(clock, monkeypat
         with pytest.raises(requests.HTTPError):
             capture._GATE.open(url)
     assert clock["t"] == 1000.0
+
+
+def test_a_rejected_key_holds_back_every_feed(clock, monkeypatch):
+    monkeypatch.setattr(capture, "_open_stream", MagicMock(side_effect=_http_error(401, "Unauthorized")))
+    monkeypatch.setattr(capture, "_send_stream_alarm", lambda *a: None)
+    for url in ("a", "b"):
+        with pytest.raises(capture.StreamBlocked):
+            capture._GATE.open(url)
+    assert clock["t"] == 4600.0
+
+
+# ── licensed key ──────────────────────────────────────────────────────────────
+
+def _response(status, reason="OK", body=b""):
+    resp = requests.Response()
+    resp.status_code, resp.reason, resp._content = status, reason, body
+    resp.raw = MagicMock()
+    return resp
+
+
+LOOKUP = b'{"feedId": 23058, "relay_server": "relay.example", "relay_mount": "hiddenmount"}'
+
+
+@pytest.fixture
+def web(monkeypatch):
+    """Records each request and plays back the queued answers."""
+    for name, value in (("ID", "kid1"), ("SECRET", "secret1"), ("ISSUER", "iss1")):
+        monkeypatch.setattr(capture, f"BROADCASTIFY_KEY_{name}", value)
+    calls, answers = [], []
+
+    def fake_get(url, headers, **_kwargs):
+        calls.append((url, headers))
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(capture.requests, "get", fake_get)
+    return calls, answers
+
+
+@pytest.mark.parametrize("feed", ["23058", "https://audio.broadcastify.com/23058.mp3"])
+def test_open_stream_looks_up_the_address_with_the_key(web, feed):
+    calls, answers = web
+    playing = _response(200)
+    answers += [_response(200, body=LOOKUP), playing]
+    assert capture._open_stream(feed) is playing
+    assert [url for url, _ in calls] == [capture.FEED_API + "23058", "https://relay.example/hiddenmount"]
+    assert "Authorization" not in calls[1][1]  # the key's pass goes to the API only
+
+    signed, _, signature = calls[0][1]["Authorization"].removeprefix("Bearer ").rpartition(".")
+    header, payload = (json.loads(base64.urlsafe_b64decode(p + "==")) for p in signed.split("."))
+    assert (header["alg"], header["kid"], payload["iss"]) == ("HS256", "kid1", "iss1")
+    assert payload["exp"] - payload["iat"] == 60
+    expected = hmac.new(b"secret1", signed.encode(), "sha256").digest()
+    assert base64.urlsafe_b64decode(signature + "=") == expected
+
+
+@pytest.mark.parametrize("failure", [
+    requests.ConnectionError("Max retries exceeded with url: /hiddenmount"),
+    _response(404, "Not Found"),
+    _response(403, "Blocked - TOS violation"),
+])
+def test_stream_errors_do_not_reveal_the_address(web, failure):
+    _, answers = web
+    if isinstance(failure, requests.Response):
+        failure.url = "https://relay.example/hiddenmount"
+    answers += [_response(200, body=LOOKUP), failure]
+    with pytest.raises(requests.RequestException) as caught:
+        capture._open_stream("23058")
+    assert "hiddenmount" not in str(caught.value) and "relay.example" not in str(caught.value)
+
+
+def test_missing_key_is_reported_without_contacting_broadcastify(web, monkeypatch):
+    calls, _ = web
+    monkeypatch.setattr(capture, "BROADCASTIFY_KEY_SECRET", "")
+    with pytest.raises(RuntimeError, match="BROADCASTIFY_KEY_"):
+        capture._open_stream("23058")
+    assert not calls

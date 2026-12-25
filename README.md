@@ -66,9 +66,11 @@ All settings live in `.env`. Copy `.env.example` to get started:
 
 | Variable | Default | Description |
 |---|---|---|
-| `BROADCASTIFY_FEED_URL` | Chagrin Valley feed | Full stream URL from Broadcastify |
-| `BROADCASTIFY_USERNAME` | — | Broadcastify Premium account login (required for `audio.broadcastify.com` feeds) |
-| `BROADCASTIFY_PASSWORD` | — | Broadcastify Premium account password |
+| `BROADCASTIFY_FEED_URLS` | 5 Cleveland-area feeds | Feeds to follow, separated by commas; only the feed number in each is used |
+| `BROADCASTIFY_MAX_FEEDS` | `5` | How many feeds your Broadcastify plan covers; the scanner won't start with more |
+| `BROADCASTIFY_KEY_ID` | — | Key ID (`kid`) of your licensed Feed Catalog key |
+| `BROADCASTIFY_KEY_SECRET` | — | The key's secret, shown only once when you create it |
+| `BROADCASTIFY_KEY_ISSUER` | — | Issuer (`iss`) shown with the key |
 | `COMMUNITY_NAME` | `Chagrin Valley` | Short name, used in logs |
 | `COMMUNITY_DESC` | `Chagrin Falls and surrounding Cuyahoga County communities` | Used in Claude prompt |
 | `ANTHROPIC_API_KEY` | — | Required for Claude polish step |
@@ -79,22 +81,22 @@ All settings live in `.env`. Copy `.env.example` to get started:
 | `FB_PAGE_ID` | — | Facebook Page ID for `facebook` backend |
 | `FB_PAGE_ACCESS_TOKEN` | — | Page access token for `facebook` backend |
 
-### Finding your Broadcastify stream URL
+### Broadcastify access
 
-1. Go to broadcastify.com and find your feed
-2. The feed ID is in the URL: `broadcastify.com/listen/feed/XXXXX`
-3. Stream URL format (Premium subscriber): `https://audio.broadcastify.com/XXXXX.mp3`,
-   with `BROADCASTIFY_USERNAME`/`BROADCASTIFY_PASSWORD` set to your account login.
-   The older unauthenticated `broadcastify.cdnstream1.com/XXXXX` mounts no
-   longer serve audio — Premium feeds require Basic Auth against
-   `audio.broadcastify.com`.
+Automated listening needs a Broadcastify developer licence; an ordinary or Premium login gets the account blocked.
+
+1. Apply at https://bcfy.io/dev/apply/, then create a key at https://bcfy.io/dev/keys/ and put it in `.env`
+2. Find your feed on broadcastify.com. Its number is in the address: `broadcastify.com/listen/feed/XXXXX`
+
+Details: [docs/specs/broadcastify-feed-catalog.md](docs/specs/broadcastify-feed-catalog.md)
 
 ### Example: configuring for a different community
 
 ```
-BROADCASTIFY_FEED_URL=https://audio.broadcastify.com/99999.mp3
-BROADCASTIFY_USERNAME=you@example.com
-BROADCASTIFY_PASSWORD=your-broadcastify-password
+BROADCASTIFY_FEED_URLS=99999
+BROADCASTIFY_KEY_ID=your-key-id
+BROADCASTIFY_KEY_SECRET=your-key-secret
+BROADCASTIFY_KEY_ISSUER=your-issuer
 COMMUNITY_NAME=Akron Metro
 COMMUNITY_DESC=Akron and surrounding Summit County communities
 ```
