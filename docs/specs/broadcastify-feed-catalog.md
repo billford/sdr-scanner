@@ -9,6 +9,7 @@ API, which is a separate product billed per call. An earlier version of this spe
 
 - Run only on the licensed key. An ordinary or Premium login does not cover automated listening
   ([terms](https://www.broadcastify.com/terms/), section 9).
+- Follow at most five feeds. That is what the $25/month tier covers.
 - Publish text summaries only. Never publish or rebroadcast the audio.
 
 ## How the scanner connects
@@ -32,4 +33,4 @@ hour.
 - The official reference (`https://bcfy.io/dev/docs/`) refuses automated readers. The steps above come from
   [Watch Duty's code](https://github.com/watch-duty/radio-transcription) and our own test. Watch Duty plays its feeds
   through `partner.broadcastify.com` with a separate token, which we have not been given.
-- How many feeds our tier allows at once. The default list has 13.
+- Whether the five feeds can be changed freely. The portal has no feed picker, so keep to the same five.
