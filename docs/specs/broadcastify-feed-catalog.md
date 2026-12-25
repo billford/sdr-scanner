@@ -11,25 +11,25 @@ API, which is a separate product billed per call. An earlier version of this spe
   ([terms](https://www.broadcastify.com/terms/), section 9).
 - Publish text summaries only. Never publish or rebroadcast the audio.
 
-## What changes in the scanner
+## How the scanner connects
 
-The design stays the same: continuous feeds, cut into 60-second blocks, one connection per feed. What changes:
+Tested 2026-12-24 with our key on feed 23058 (Cleveland Fire and EMS).
 
-- **Login:** the licensed key replaces the Premium username and password.
-- **Feed list:** it must match the feeds selected in the developer portal. The default list has 13.
+1. Sign a one-minute HS256 JWT with the key secret: header `kid` = key ID, payload `iss` = issuer, plus `iat` and `exp`.
+2. `GET https://api.bcfy.io/feeds/v1/feed/<feedId>` with `Authorization: Bearer <jwt>`. The reply includes
+   `relay_server`, `relay_mount` and `online`.
+3. Play `https://<relay_server>/<relay_mount>`. Keep that address private: it must not appear in logs, error
+   messages, alarms or the status file.
+
+The scanner repeats the lookup each time it reconnects, in case the address changes. It still cuts each feed into
+blocks and keeps one connection per feed.
+
+A 401 (bad key) or "403 Blocked - TOS violation" applies to the whole account, so all feeds then share one attempt an
+hour.
 
 ## Not confirmed yet
 
-The official reference (`https://bcfy.io/dev/docs/`) refuses automated readers. The one public project found using
-licensed feeds, [Watch Duty](https://github.com/watch-duty/radio-transcription), connects like this:
-
-    https://partner.broadcastify.com/<feedId>.mp3?xan=<token>&burst=0
-
-Before writing the code, confirm in the portal:
-
-1. The stream address for our tier.
-2. Whether the API key is that token, or is used to request one, and whether it expires.
-3. How many feeds the tier allows at once.
-
-If the token does go in the address, it must be kept out of logs, error messages, alarms and the status file. The
-current code writes the full feed address to all of them.
+- The official reference (`https://bcfy.io/dev/docs/`) refuses automated readers. The steps above come from
+  [Watch Duty's code](https://github.com/watch-duty/radio-transcription) and our own test. Watch Duty plays its feeds
+  through `partner.broadcastify.com` with a separate token, which we have not been given.
+- How many feeds our tier allows at once. The default list has 13.
