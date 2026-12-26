@@ -58,6 +58,7 @@ def base_mocks(monkeypatch):
             "transcript_hash": "abc123",
         }),
         "polish": MagicMock(return_value={
+            "reliable": True,
             "type": "Structure Fire",
             "location": "123 Main St",
             "summary": "[14:32] Structure Fire — 123 Main St — Engine 3 dispatched.",
@@ -134,6 +135,17 @@ def test_main_full_pipeline_posts_incident(base_mocks):
     base_mocks["save_incident"].assert_called_once()
     base_mocks["post_incident"].assert_called_once()
     base_mocks["mark_posted"].assert_called_once_with(1, "")
+
+
+@pytest.mark.parametrize("verdict", [{"reliable": False}, {}])  # {}: the API never answered
+def test_main_unclear_transcript_is_kept_but_never_published(base_mocks, verdict):
+    polished = dict(base_mocks["polish"].return_value)
+    del polished["reliable"]
+    base_mocks["polish"].return_value = {**polished, **verdict}
+    _run_main_with_chunks([b"audio"], base_mocks)
+    assert base_mocks["save_incident"].call_args[0][0]["hidden"] is True
+    base_mocks["post_incident"].assert_not_called()
+    base_mocks["mark_posted"].assert_called_once_with(1, "unclear")
 
 
 def test_main_cooldown_skips_post(base_mocks):

@@ -130,3 +130,21 @@ def test_polish_does_not_mutate_original(tmp_db, monkeypatch):
 
     assert incident["summary"] == original_summary  # original unchanged
     assert result["summary"] == "Polished version"
+
+
+@pytest.mark.parametrize("replies, expected", [
+    (["RELIABLE: YES\nPOST: x", "quote\nSUPPORTED: YES"], True),
+    (["RELIABLE: YES\nPOST: x", "only a threat\nSUPPORTED: NO"], False),
+    (["RELIABLE: YES\nPOST: x", "cut off before the verd"], False),
+    (["RELIABLE: YES\nPOST: x", RuntimeError("API down")], None),
+    (["RELIABLE: NO\nPOST: x"], False),
+    (["POST: x"], None),
+])
+def test_polish_is_reliable_only_when_both_checks_say_yes(tmp_db, monkeypatch, replies, expected):
+    import summarize
+    monkeypatch.setattr(summarize, "ANTHROPIC_API_KEY", "sk-test")
+    client = MagicMock()
+    client.messages.create.side_effect = [r if isinstance(r, Exception) else _mock_claude_response(r) for r in replies]
+    monkeypatch.setattr(summarize, "_get_client", lambda: client)
+    assert summarize.polish(_make_incident()).get("reliable") is expected
+    assert client.messages.create.call_count == len(replies)

@@ -62,6 +62,7 @@ def init_db():
         _add_column_if_missing(conn, "incidents", "lat", "REAL")
         _add_column_if_missing(conn, "incidents", "lon", "REAL")
         _add_column_if_missing(conn, "incidents", "posted_at", "TEXT")
+        _add_column_if_missing(conn, "incidents", "hidden", "INTEGER DEFAULT 0")
 
 
 def _add_column_if_missing(conn, table: str, column: str, coltype: str) -> None:
@@ -100,7 +101,7 @@ def save_incident(incident: dict) -> int:
         cur = conn.execute(
             "INSERT OR IGNORE INTO incidents "
             "(created_at, incident_time, incident_type, location, summary, "
-            "raw_transcript, transcript_hash, lat, lon) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "raw_transcript, transcript_hash, lat, lon, hidden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 _now(),
                 incident.get("time"),
@@ -111,9 +112,16 @@ def save_incident(incident: dict) -> int:
                 incident["transcript_hash"],
                 incident.get("lat"),
                 incident.get("lon"),
+                int(bool(incident.get("hidden"))),
             ),
         )
         return cur.lastrowid or None
+
+
+def hide_incident(incident_id: int) -> None:
+    """Keep an incident on file but off the public dashboard."""
+    with get_conn() as conn:
+        conn.execute("UPDATE incidents SET hidden = 1 WHERE id = ?", (incident_id,))
 
 
 def mark_posted(incident_id: int, post_id: str = ""):
@@ -187,11 +195,11 @@ def save_geocode(location: str, lat: float | None, lon: float | None) -> None:
 
 
 def recent_incidents(minutes: int = 30) -> list:
-    """Return incidents created within the last N minutes."""
+    """Return incidents created within the last N minutes, except hidden ones."""
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM incidents "
-            "WHERE created_at > datetime('now', ? || ' minutes') "
+            "WHERE created_at > datetime('now', ? || ' minutes') AND hidden = 0 "
             "ORDER BY created_at DESC",
             (f"-{minutes}",),
         ).fetchall()

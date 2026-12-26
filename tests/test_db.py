@@ -140,3 +140,12 @@ def test_posted_within_uses_post_time_not_creation_time(tmp_db, sample_incident)
         )
     db.mark_posted(incident_id, "fb_123")  # posted right now, created hours ago
     assert db.posted_within(5, sample_incident["type"]) is True
+
+
+def test_hidden_incidents_stay_off_the_dashboard(tmp_db, sample_incident):
+    import db
+    shown = db.save_incident(sample_incident)
+    db.save_incident({**sample_incident, "transcript_hash": "other", "hidden": True})
+    assert [r["id"] for r in db.recent_incidents(30)] == [shown]
+    db.hide_incident(shown)
+    assert db.recent_incidents(30) == []

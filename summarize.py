@@ -20,8 +20,18 @@ _POLISH_PROMPT = """\
 You are writing brief, factual posts for a local community scanner page \
 covering {community_desc}.
 
-Given this draft incident summary and the original dispatch transcript, produce \
-three things.
+The transcript is rough machine transcription of about a minute of radio. It is often \
+garbled and often mixes several unrelated calls. The draft summary was written by a small \
+model and is often wrong: check every claim against the transcript and never rely on the draft.
+
+First decide whether the transcript is RELIABLE. Real people live at these addresses, so a \
+missed post is much better than a wrong one. Answer YES only when a single call, read on its \
+own, clearly states what was reported. Answer NO when:
+- you would have to guess what happened, or piece it together from garbled lines
+- the story only works by joining details that may belong to different calls
+- it is routine radio traffic, a records check or a status update, not an incident
+
+Then produce these things.
 
 1. A clean, concise post.
 Format: [HH:MM] [Incident type] — [Location] — [1–2 sentence description]
@@ -67,16 +77,40 @@ Rules for the post:
 - Factual and neutral, like a local news brief
 - Never include individual names
 - Never speculate beyond what was said
+- Describe one call only; leave out any detail that may belong to another call
+- A threat, a fear or a question is not an event. Never write that someone was shot, hurt, \
+robbed or arrested unless the transcript says it happened; write "threatened to" or "reported"
 - Translate 10-codes to plain English
 - If no time was mentioned use {time_now}
 
 Respond in exactly this format and nothing else:
+RELIABLE: YES or NO
 POST: <formatted post>
 GEO: <geocoding-ready location, or NONE>
 CRISIS: YES or NO
 PUBLISH: YES or NO
 REASON: <short reason when PUBLISH is NO, otherwise NONE>"""
 
+_CHECK_PROMPT = """\
+You are the fact-checker for a public community page that reports police and fire radio \
+calls. You get a post and the transcript it came from. The transcript is rough machine \
+transcription of about a minute of radio, and usually mixes several unrelated calls.
+
+Real people live at these addresses. A missed post costs nothing; a wrong one can harm them.
+
+Work through this briefly:
+1. SPLIT: which lines belong to the call the post is about? Radio codes, new unit numbers, a \
+new address or a new topic usually mean a different call.
+2. EVENT: quote the words, from that one call, that say the post's main event happened. A \
+threat, a wish, "supposed to", "if she had a gun" or a question is not the event happening.
+3. DETAILS: do the address, injuries, weapons and arrests in the post all come from that same call?
+
+Then finish with exactly one line:
+SUPPORTED: YES if the event and every detail are clearly stated in that one call
+SUPPORTED: NO if anything is missing, contradicted, garbled, guessed or borrowed from another call"""
+
+_SUPPORTED_LINE = re.compile(r"^\W*SUPPORTED:\W*(YES|NO)\b", re.IGNORECASE | re.MULTILINE)
+_RELIABLE_LINE = re.compile(r"^RELIABLE:\s*(YES|NO)\b", re.IGNORECASE | re.MULTILINE)
 _POST_LINE = re.compile(r"^POST:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 _GEO_LINE = re.compile(r"^GEO:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 _PUBLISH_LINE = re.compile(r"^PUBLISH:\s*(YES|NO)\b", re.IGNORECASE | re.MULTILINE)
@@ -91,6 +125,18 @@ def _get_client() -> anthropic.Anthropic:
     if _CLIENT is None:
         _CLIENT = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY or None)
     return _CLIENT
+
+
+def _fact_check(summary: str, transcript: str) -> bool:
+    """A second, independent look: does one call in the transcript support the whole post?"""
+    msg = _get_client().messages.create(
+        model=CLAUDE_MODEL,
+        max_tokens=700,
+        system=_CHECK_PROMPT,
+        messages=[{"role": "user", "content": f"Post: {summary}\n\nTranscript: {transcript}"}],
+    )
+    verdicts = _SUPPORTED_LINE.findall(msg.content[0].text)
+    return bool(verdicts) and verdicts[-1].upper() == "YES"
 
 
 def polish(incident: dict) -> dict:
@@ -113,7 +159,7 @@ def polish(incident: dict) -> dict:
         client = _get_client()
         msg = client.messages.create(
             model=CLAUDE_MODEL,
-            max_tokens=200,
+            max_tokens=400,
             system=_POLISH_PROMPT.format(community_desc=COMMUNITY_DESC, time_now=time_now),
             messages=[{"role": "user", "content": user_content}],
         )
@@ -123,6 +169,14 @@ def polish(incident: dict) -> dict:
         post_match = _POST_LINE.search(response_text)
         geo_match = _GEO_LINE.search(response_text)
         incident["summary"] = post_match.group(1).strip() if post_match else response_text
+
+        # Absent unless the model answered, and callers publish only on True.
+        reliable_match = _RELIABLE_LINE.search(response_text)
+        if reliable_match:
+            incident["reliable"] = (
+                reliable_match.group(1).upper() == "YES"
+                and _fact_check(incident["summary"], incident["raw_transcript"])
+            )
 
         if geo_match:
             geo = geo_match.group(1).strip()

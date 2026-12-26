@@ -156,9 +156,19 @@ def main():
         if coords:
             incident["lat"], incident["lon"] = coords
 
+        # No verdict (e.g. the API was down) counts as unclear: the only summary left
+        # is the small local model's, which is often wrong.
+        unclear = incident.get("reliable") is not True
+        incident["hidden"] = unclear
+
         incident_id = db.save_incident(incident)
         if incident_id is None:
             log.info("Duplicate incident in DB.")
+            continue
+
+        if unclear:
+            log.info("Not publishing incident #%s: transcript too unclear", incident_id)
+            db.mark_posted(incident_id, "unclear")
             continue
 
         withheld = moderate.block_reason(incident)
