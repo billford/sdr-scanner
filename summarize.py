@@ -105,6 +105,12 @@ new address or a new topic usually mean a different call.
 threat, a wish, "supposed to", "if she had a gun" or a question is not the event happening.
 3. DETAILS: do the address, injuries, weapons and arrests in the post all come from that same call?
 
+These are never a reason to say NO: the [HH:MM] time, "Cleveland", "Cleveland area" or \
+"Cuyahoga County" (we add them; every feed is local), a vaguer location than the transcript \
+gives, or saying units "responded" when they were only dispatched. Everything else still \
+counts: a garbled or guessed event, a guessed street, or an outcome nobody stated ("no \
+injuries", "resolved", "taken for evaluation") is a NO.
+
 Then finish with exactly one line:
 SUPPORTED: YES if the event and every detail are clearly stated in that one call
 SUPPORTED: NO if anything is missing, contradicted, garbled, guessed or borrowed from another call"""
