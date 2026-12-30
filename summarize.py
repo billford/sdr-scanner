@@ -126,7 +126,8 @@ _REASON_LINE = re.compile(r"^REASON:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 _CLIENT: Optional[anthropic.Anthropic] = None
 
 
-def _get_client() -> anthropic.Anthropic:
+def get_client() -> anthropic.Anthropic:
+    """Return the shared Claude client."""
     global _CLIENT  # pylint: disable=global-statement
     if _CLIENT is None:
         _CLIENT = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY or None)
@@ -135,7 +136,7 @@ def _get_client() -> anthropic.Anthropic:
 
 def _fact_check(summary: str, transcript: str) -> bool:
     """A second, independent look: does one call in the transcript support the whole post?"""
-    msg = _get_client().messages.create(
+    msg = get_client().messages.create(
         model=CLAUDE_MODEL,
         max_tokens=700,
         system=_CHECK_PROMPT,
@@ -162,7 +163,7 @@ def polish(incident: dict) -> dict:
     )
 
     try:
-        client = _get_client()
+        client = get_client()
         msg = client.messages.create(
             model=CLAUDE_MODEL,
             max_tokens=400,

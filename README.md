@@ -20,8 +20,10 @@ flowchart TD
     F -->|keywords matched| H[local_classify\nOllama llama3.2]
     H -->|NO_INCIDENT| G
     H -->|INCIDENT| I[summarize.py\nClaude API]
-    I -->|polished summary| J[db.py\nSave incident]
-    J --> K{Cooldown OK?}
+    I -->|polished summary| R[review.py\nClaude API]
+    R --> J[db.py\nSave incident]
+    J -->|minor, private or repeat| Q[Dashboard only]
+    J -->|news| K{Cooldown OK?}
     K -->|no| L[Saved, not posted\nretried next chunk]
     L -->|cooldown clears| M
     K -->|yes| M[post.py]
@@ -40,6 +42,12 @@ flowchart TD
 `privacy.py` removes house numbers, apartment numbers and license plates from the dashboard and Facebook posts, and
 moves map pins to a rough grid (up to about 280 m off). The database and the local `queue` and `text` backends keep
 the original text.
+
+`review.py` then decides what is posted. Only fires, crashes with injuries or real damage, shootings and shots fired,
+stabbings, people with a weapon out, and road hazards are posted, once per event and only when
+the post says where it happened. These stay on the dashboard and are
+never posted: medical calls, domestic disputes, welfare checks, deaths, sexual offences and anything involving a child.
+It also removes private people's names from both places. If the review fails, the incident is saved but not published.
 
 ## Quick start
 
@@ -179,6 +187,7 @@ Logs go to `scanner.log` in the project directory. The service auto-restarts wit
 | `transcribe.py` | Whisper transcription |
 | `classify.py` | Keyword pre-filter + Ollama local classification |
 | `summarize.py` | Claude API polish step |
+| `review.py` | Decides what is posted; removes names and repeats |
 | `post.py` | Facebook / text / queue posting |
 | `db.py` | SQLite incident log + dedup |
 | `config.py` | All configuration |

@@ -145,6 +145,6 @@ def test_polish_is_reliable_only_when_both_checks_say_yes(tmp_db, monkeypatch, r
     monkeypatch.setattr(summarize, "ANTHROPIC_API_KEY", "sk-test")
     client = MagicMock()
     client.messages.create.side_effect = [r if isinstance(r, Exception) else _mock_claude_response(r) for r in replies]
-    monkeypatch.setattr(summarize, "_get_client", lambda: client)
+    monkeypatch.setattr(summarize, "get_client", lambda: client)
     assert summarize.polish(_make_incident()).get("reliable") is expected
     assert client.messages.create.call_count == len(replies)

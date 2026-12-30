@@ -4,7 +4,7 @@ Chagrin Valley Scanner Page — main loop.
 
 Pipeline:
   stream → whisper → keyword_check (free) → ollama_classify (local)
-         → claude_polish (API, only on real incidents) → post/queue
+         → claude_polish (API, only on real incidents) → review → post/queue
 """
 import logging
 import signal
@@ -20,10 +20,12 @@ import classify
 import summarize
 import geocode
 import moderate
+import review
 import post
 import dashboard
 from config import POST_COOLDOWN_MINUTES, POST_MAX_AGE_HOURS, BROADCASTIFY_FEED_URLS
 
+_REPEAT_HOURS = 3  # how far back to look for the same event
 _DASHBOARD_INTERVAL = 300  # regenerate and push even when quiet
 
 logging.basicConfig(
@@ -159,6 +161,16 @@ def main():
         # No verdict (e.g. the API was down) counts as unclear: the only summary left
         # is the small local model's, which is often wrong.
         unclear = incident.get("reliable") is not True
+        off_facebook = None
+        if not unclear:
+            recent = db.accepted_since(_REPEAT_HOURS)
+            answer = review.ask(incident, recent)
+            cleaned = review.without_names(incident, answer) if answer else None
+            if cleaned is None:
+                unclear = True  # never reviewed, or a name we couldn't remove
+            else:
+                incident = cleaned
+                off_facebook = review.keep_off_facebook(answer, recent)
         incident["hidden"] = unclear
 
         incident_id = db.save_incident(incident)
@@ -167,7 +179,7 @@ def main():
             continue
 
         if unclear:
-            log.info("Not publishing incident #%s: transcript too unclear", incident_id)
+            log.info("Not publishing incident #%s: unclear or not reviewed", incident_id)
             db.mark_posted(incident_id, "unclear")
             continue
 
@@ -177,6 +189,9 @@ def main():
             # Closed out rather than left queued so the flush doesn't post it later.
             log.info("Withholding incident #%s from Facebook: %s", incident_id, withheld)
             db.mark_posted(incident_id, "withheld")
+        elif off_facebook:
+            log.info("Keeping incident #%s off Facebook: %s", incident_id, off_facebook)
+            db.mark_posted(incident_id, off_facebook)
         elif _cooldown_ok(incident.get("type")):
             try:
                 post_id = post.post_incident(incident)

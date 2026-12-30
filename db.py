@@ -2,7 +2,7 @@
 import hashlib
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from config import DB_PATH
 
@@ -192,6 +192,17 @@ def save_geocode(location: str, lat: float | None, lon: float | None) -> None:
             "VALUES (?, ?, ?, ?)",
             (location, lat, lon, _now()),
         )
+
+
+def accepted_since(hours: int) -> list:
+    """Return incidents from the last N hours that weren't hidden, newest first."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM incidents WHERE created_at > ? AND hidden = 0 ORDER BY created_at DESC",
+            (cutoff,),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
 
 def recent_incidents(minutes: int = 30) -> list:

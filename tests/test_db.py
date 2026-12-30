@@ -149,3 +149,14 @@ def test_hidden_incidents_stay_off_the_dashboard(tmp_db, sample_incident):
     assert [r["id"] for r in db.recent_incidents(30)] == [shown]
     db.hide_incident(shown)
     assert db.recent_incidents(30) == []
+
+
+def test_accepted_since_leaves_out_hidden_and_older_incidents(tmp_db):
+    def _save(text, **kw):
+        return db.save_incident({"summary": text, "raw_transcript": text,
+                                 "transcript_hash": db.transcript_hash(text), **kw})
+    old, first, second = _save("old"), _save("first"), _save("second")
+    _save("hidden", hidden=True)
+    with db.get_conn() as conn:
+        conn.execute("UPDATE incidents SET created_at = '2020-01-01T00:00:00+00:00' WHERE id = ?", (old,))
+    assert [row["id"] for row in db.accepted_since(3)] == [second, first]

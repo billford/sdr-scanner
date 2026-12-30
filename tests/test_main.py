@@ -71,6 +71,8 @@ def base_mocks(monkeypatch):
         "recent_incidents": MagicMock(return_value=[]),
         "posted_within": MagicMock(return_value=False),
         "geocode": MagicMock(return_value=None),
+        "review": MagicMock(return_value={
+            "kind": "FIRE", "place": True, "private": False, "names": [], "clean": "", "same_as": None}),
     }
     return mocks
 
@@ -87,6 +89,8 @@ def _run_main_with_chunks(chunks, mocks):
          patch("main.classify.local_classify", mocks["local_classify"]), \
          patch("main.summarize.polish", mocks["polish"]), \
          patch("main.geocode.geocode", mocks["geocode"]), \
+         patch("main.review.ask", mocks["review"]), \
+         patch("main.db.accepted_since", return_value=[]), \
          patch("main.db.save_incident", mocks["save_incident"]), \
          patch("main.db.mark_posted", mocks["mark_posted"]), \
          patch("main.post.post_incident", mocks["post_incident"]), \
@@ -146,6 +150,22 @@ def test_main_unclear_transcript_is_kept_but_never_published(base_mocks, verdict
     assert base_mocks["save_incident"].call_args[0][0]["hidden"] is True
     base_mocks["post_incident"].assert_not_called()
     base_mocks["mark_posted"].assert_called_once_with(1, "unclear")
+
+
+def test_main_unreviewed_incident_is_never_published(base_mocks):
+    base_mocks["review"].return_value = None
+    _run_main_with_chunks([b"audio"], base_mocks)
+    assert base_mocks["save_incident"].call_args[0][0]["hidden"] is True
+    base_mocks["post_incident"].assert_not_called()
+    base_mocks["mark_posted"].assert_called_once_with(1, "unclear")
+
+
+def test_main_private_incident_stays_on_the_dashboard_only(base_mocks):
+    base_mocks["review"].return_value["private"] = True
+    _run_main_with_chunks([b"audio"], base_mocks)
+    assert base_mocks["save_incident"].call_args[0][0]["hidden"] is False
+    base_mocks["post_incident"].assert_not_called()
+    base_mocks["mark_posted"].assert_called_once_with(1, "private")
 
 
 def test_main_cooldown_skips_post(base_mocks):
