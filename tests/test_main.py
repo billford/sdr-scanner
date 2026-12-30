@@ -74,6 +74,8 @@ def base_mocks(monkeypatch):
         "review": MagicMock(return_value={
             "kind": "FIRE", "place": True, "private": False, "names": [], "clean": "", "same_as": None}),
     }
+    monkeypatch.setattr(main.review, "ask", mocks["review"])
+    monkeypatch.setattr(main.db, "accepted_since", MagicMock(return_value=[]))
     return mocks
 
 
@@ -89,8 +91,6 @@ def _run_main_with_chunks(chunks, mocks):
          patch("main.classify.local_classify", mocks["local_classify"]), \
          patch("main.summarize.polish", mocks["polish"]), \
          patch("main.geocode.geocode", mocks["geocode"]), \
-         patch("main.review.ask", mocks["review"]), \
-         patch("main.db.accepted_since", return_value=[]), \
          patch("main.db.save_incident", mocks["save_incident"]), \
          patch("main.db.mark_posted", mocks["mark_posted"]), \
          patch("main.post.post_incident", mocks["post_incident"]), \
